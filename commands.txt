@@ -1,0 +1,126 @@
+# ================================
+# AWS API Deployment Project Commands
+# ================================
+
+# 1. Create Lambda Function (Blue)
+aws lambda create-function ^
+--function-name blue-function ^
+--runtime python3.12 ^
+--role arn:aws:iam::YOUR_ACCOUNT_ID:role/lambda-role ^
+--handler blue.lambda_handler ^
+--zip-file fileb://blue.zip
+
+# 2. Create Lambda Function (Green)
+aws lambda create-function ^
+--function-name green-function ^
+--runtime python3.12 ^
+--role arn:aws:iam::YOUR_ACCOUNT_ID:role/lambda-role ^
+--handler green.lambda_handler ^
+--zip-file fileb://green.zip
+
+# 3. Create API Gateway
+aws apigateway create-rest-api --name my-api
+
+# 4. Get Resources (to find ROOT ID)
+aws apigateway get-resources --rest-api-id YOUR_API_ID
+
+# 5. Create Resource (/hello)
+aws apigateway create-resource ^
+--rest-api-id YOUR_API_ID ^
+--parent-id ROOT_RESOURCE_ID ^
+--path-part hello
+
+# 6. Create GET Method
+aws apigateway put-method ^
+--rest-api-id YOUR_API_ID ^
+--resource-id RESOURCE_ID ^
+--http-method GET ^
+--authorization-type NONE
+
+# 7. Integrate Blue Lambda (Production)
+aws apigateway put-integration ^
+--rest-api-id YOUR_API_ID ^
+--resource-id RESOURCE_ID ^
+--http-method GET ^
+--type AWS_PROXY ^
+--integration-http-method POST ^
+--uri arn:aws:apigateway:REGION:lambda:path/2015-03-31/functions/BLUE_FUNCTION_ARN/invocations
+
+# 8. Add Permission to Blue Lambda
+aws lambda add-permission ^
+--function-name blue-function ^
+--statement-id apigateway-blue ^
+--action lambda:InvokeFunction ^
+--principal apigateway.amazonaws.com ^
+--source-arn arn:aws:execute-api:REGION:ACCOUNT_ID:API_ID/*/*
+
+# 9. Deploy Production (Blue)
+aws apigateway create-deployment ^
+--rest-api-id YOUR_API_ID ^
+--stage-name production
+
+# 10. Integrate Green Lambda (Staging)
+aws apigateway put-integration ^
+--rest-api-id YOUR_API_ID ^
+--resource-id RESOURCE_ID ^
+--http-method GET ^
+--type AWS_PROXY ^
+--integration-http-method POST ^
+--uri arn:aws:apigateway:REGION:lambda:path/2015-03-31/functions/GREEN_FUNCTION_ARN/invocations
+
+# 11. Add Permission to Green Lambda
+aws lambda add-permission ^
+--function-name green-function ^
+--statement-id apigateway-green ^
+--action lambda:InvokeFunction ^
+--principal apigateway.amazonaws.com ^
+--source-arn arn:aws:execute-api:REGION:ACCOUNT_ID:API_ID/*/*
+
+# 12. Deploy Staging (Green)
+aws apigateway create-deployment ^
+--rest-api-id YOUR_API_ID ^
+--stage-name staging
+
+# ================================
+# Canary Deployment
+# ================================
+
+# 13. Enable Canary (10%)
+aws apigateway update-stage ^
+--rest-api-id YOUR_API_ID ^
+--stage-name production ^
+--patch-operations op=replace,path=/canarySettings/percentTraffic,value=0.1
+
+# 14. Increase to 25%
+aws apigateway update-stage ^
+--rest-api-id YOUR_API_ID ^
+--stage-name production ^
+--patch-operations op=replace,path=/canarySettings/percentTraffic,value=0.25
+
+# 15. Increase to 50%
+aws apigateway update-stage ^
+--rest-api-id YOUR_API_ID ^
+--stage-name production ^
+--patch-operations op=replace,path=/canarySettings/percentTraffic,value=0.5
+
+# 16. Increase to 100%
+aws apigateway update-stage ^
+--rest-api-id YOUR_API_ID ^
+--stage-name production ^
+--patch-operations op=replace,path=/canarySettings/percentTraffic,value=1.0
+
+# 17. Remove Canary (Final Promotion)
+aws apigateway update-stage ^
+--rest-api-id YOUR_API_ID ^
+--stage-name production ^
+--patch-operations op=remove,path=/canarySettings
+
+# ================================
+# Testing
+# ================================
+
+# Test Production
+curl https://YOUR_API_ID.execute-api.REGION.amazonaws.com/production/hello
+
+# Test Staging
+curl https://YOUR_API_ID.execute-api.REGION.amazonaws.com/staging/hello
